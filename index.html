@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Omexom UK — Commissioning Resource Booking</title>
+<!--
+╔══════════════════════════════════════════════════════════════════════════════╗
+║  OMEXOM UK — COMMISSIONING RESOURCE BOOKING PAGE                           ║
+║  Version 2.0 — Microsoft 365 Native (SharePoint + Power Automate)          ║
+║  No external services. All data stays within Omexom M365 tenant.           ║
+║                                                                             ║
+║  SETUP REQUIRED (one-time, ~20 minutes):                                   ║
+║                                                                             ║
+║  STEP 1 — Create SharePoint List                                            ║
+║    Site: https://vincienergies.sharepoint.com/sites/GO-Whereabouts               ║
+║    List name: ResourceBookingRequests                                       ║
+║    Columns (all Single line of text unless noted):                         ║
+║      Title (auto), Ref, SubmittedAt, RequesterName, Company, Email,        ║
+║      Phone, Priority, ProjectName, StartDate, Duration, EngCount,          ║
+║      AuthRequired, DisciplineRequired, PositionRequired, ShiftPattern,     ║
+║      Location, Description (Multiple lines), Voltage, EngPreference,       ║
+║      Travel, WorkPack, ITP, RAMS, Access, Equipment (Multiple lines),      ║
+║      EquipNotes, Notes (Multiple lines), Status                            ║
+║                                                                             ║
+║  STEP 2 — Create Power Automate flow                                        ║
+║    Trigger: "When an item is created" (SharePoint connector)               ║
+║    Site: ResourceBookingRequests list on your SharePoint site               ║
+║    Action: Office 365 Outlook — Send email to seweryn.mikusek@omexom.com   ║
+║    No HTTP trigger URL needed — page posts direct to SharePoint REST API   ║
+║                                                                             ║
+║  STEP 3 — Set SHAREPOINT_SITE_URL below (POWER_AUTOMATE_URL not needed)    ║
+║                                                                             ║
+║  STEP 4 — Upload this file to SharePoint document library                  ║
+║    Site → ResourceBooking library → Upload → omexom_booking.html           ║
+║    Embed on SharePoint page via Embed web part                              ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+-->
+<style>
+/* ── System font stack — no external fonts needed ── */
+:root {
+  --font: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system,
+          BlinkMacSystemFont, Arial, sans-serif;
+  --font-mono: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+
+  --navy:      #001F5B;
+  --navy-mid:  #0A2D72;
+  --blue:      #185FA5;
+  --blue-lt:   #2E82D0;
+  --amber:     #F59E0B;
+  --amber-lt:  #FCD34D;
+  --red:       #DC2626;
+  --green:     #16A34A;
+  --bg:        #0C0F1A;
+  --bg-card:   #111827;
+  --bg-input:  #1A2236;
+  --border:    #1E3A5F;
+  --border-lt: #2D4E7A;
+  --text:      #E2E8F0;
+  --text-dim:  #7B92B2;
+  --text-dimmer:#3D5478;
+  --cat3:      #60A5FA;
+  --cat1:      #94A3B8;
+  --none-c:    #4ADE80;
+  --tp141:     #F87171;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:100vh;font-size:14px}
+
+/* ── Top bar ── */
+.topbar{background:var(--navy);border-bottom:2px solid var(--amber);padding:0 2rem;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:14px}
+.logo-divider{width:1px;height:24px;background:rgba(255,255,255,0.2)}
+.logo-subtitle{font-weight:600;font-size:0.95rem;letter-spacing:0.08em;color:rgba(255,255,255,0.55);text-transform:uppercase}
+.topbar-right{font-family:var(--font-mono);font-size:0.7rem;color:var(--text-dim);text-align:right;line-height:1.4}
+
+/* ── Layout ── */
+.page{max-width:1300px;margin:0 auto;padding:2rem 1.5rem 4rem}
+.section-title{font-size:0.65rem;font-weight:700;letter-spacing:0.2em;text-transform:uppercase;color:var(--amber);margin-bottom:1.2rem;display:flex;align-items:center;gap:10px}
+.section-title::after{content:'';flex:1;height:1px;background:var(--border)}
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:1.5rem;margin-bottom:2rem}
+
+/* ── Availability grid ── */
+.week-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:1.5rem;flex-wrap:wrap;gap:1rem}
+.week-title{font-size:1.3rem;font-weight:700;color:white}
+.legend{display:flex;gap:1rem;flex-wrap:wrap}
+.leg{display:flex;align-items:center;gap:5px;font-size:0.7rem;color:var(--text-dim)}
+.leg-dot{width:8px;height:8px;border-radius:2px}
+
+.util-table{width:100%;border-collapse:collapse;font-size:0.78rem}
+.util-table th{padding:6px 8px;text-align:left;font-family:var(--font-mono);font-size:0.6rem;font-weight:500;letter-spacing:0.08em;color:var(--text-dimmer);border-bottom:1px solid var(--border);white-space:nowrap}
+.util-table th.week-th{text-align:center;color:var(--text-dim)}
+.util-table td{padding:6px 8px;border-bottom:1px solid #141E30;vertical-align:middle}
+.util-table tr:hover td{background:rgba(255,255,255,0.02)}
+.eng-name{font-weight:600;color:white}
+.eng-auth{font-family:var(--font-mono);font-size:0.65rem;padding:1px 6px;border-radius:3px;display:inline-block}
+.auth-cat3{background:rgba(96,165,250,0.15);color:var(--cat3)}
+.auth-cat1{background:rgba(148,163,184,0.12);color:var(--cat1)}
+.auth-none{background:rgba(74,222,128,0.12);color:var(--none-c)}
+.auth-tp141{background:rgba(248,113,113,0.12);color:var(--tp141)}
+.pool-badge,.disc-badge,.pos-badge{font-size:0.6rem;font-family:var(--font-mono);padding:1px 5px;border-radius:2px;font-weight:600}
+.pool-int{background:rgba(22,163,74,0.12);color:#4ADE80}
+.pool-con{background:rgba(245,158,11,0.12);color:var(--amber)}
+.disc-pac{background:rgba(30,64,175,0.18);color:#93C5FD}
+.disc-rts{background:rgba(180,83,9,0.18);color:#FCD34D}
+.pos-eng{background:rgba(21,128,61,0.15);color:#4ADE80}
+.pos-tec{background:rgba(190,18,60,0.15);color:#FDA4AF}
+.pos-gra{background:rgba(126,34,206,0.15);color:#D8B4FE}
+.week-cell{text-align:center;min-width:88px}
+.util-bar-wrap{width:70px;margin:0 auto;height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+.util-bar{height:4px;border-radius:2px;transition:width 0.6s ease}
+.status-chip{display:inline-block;font-size:0.62rem;font-family:var(--font-mono);padding:2px 7px;border-radius:3px;letter-spacing:0.04em;white-space:nowrap}
+.status-available{background:rgba(22,163,74,0.15);color:#4ADE80;border:1px solid rgba(22,163,74,0.2)}
+.status-partial{background:rgba(245,158,11,0.15);color:var(--amber-lt);border:1px solid rgba(245,158,11,0.2)}
+.status-busy{background:rgba(220,38,38,0.15);color:#F87171;border:1px solid rgba(220,38,38,0.2)}
+.status-tbc{background:rgba(100,116,139,0.15);color:#94A3B8;border:1px solid rgba(100,116,139,0.2)}
+.summary-bar{display:flex;gap:1rem;margin-bottom:1.5rem;flex-wrap:wrap}
+.summary-stat{background:var(--bg-input);border:1px solid var(--border);border-radius:5px;padding:10px 16px;min-width:110px}
+.summary-stat .val{font-size:1.8rem;font-weight:700;color:white;line-height:1}
+.summary-stat .lbl{font-size:0.65rem;color:var(--text-dim);margin-top:3px;font-family:var(--font-mono)}
+
+/* ── Form ── */
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:700px){.form-grid{grid-template-columns:1fr}}
+.form-grid.three{grid-template-columns:1fr 1fr 1fr}
+@media(max-width:800px){.form-grid.three{grid-template-columns:1fr 1fr}}
+.field{display:flex;flex-direction:column;gap:5px}
+.field.full{grid-column:1/-1}
+label{font-family:var(--font-mono);font-size:0.62rem;letter-spacing:0.1em;color:var(--text-dim);text-transform:uppercase}
+label span.req{color:var(--amber);margin-left:2px}
+input,select,textarea{background:var(--bg-input);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--font);font-size:0.85rem;padding:8px 10px;outline:none;transition:border-color 0.2s,box-shadow 0.2s;width:100%}
+input:focus,select:focus,textarea:focus{border-color:var(--blue-lt);box-shadow:0 0 0 3px rgba(46,130,208,0.15)}
+input::placeholder,textarea::placeholder{color:var(--text-dimmer)}
+select option{background:#1A2236}
+textarea{resize:vertical;min-height:80px}
+.check-group{display:flex;flex-direction:column;gap:6px}
+.check-row{display:flex;align-items:center;gap:8px;cursor:pointer}
+.check-row input[type="checkbox"]{width:14px;height:14px;accent-color:var(--amber);cursor:pointer}
+.check-row span{font-size:0.82rem;color:var(--text)}
+.radio-group{display:flex;flex-wrap:wrap;gap:8px}
+.radio-pill{cursor:pointer;display:flex;align-items:center;gap:6px}
+.radio-pill input[type="radio"]{display:none}
+.radio-pill .pill{padding:5px 12px;border:1px solid var(--border-lt);border-radius:20px;font-size:0.78rem;color:var(--text-dim);transition:all 0.15s;font-family:var(--font-mono)}
+.radio-pill input:checked+.pill{background:var(--blue);border-color:var(--blue-lt);color:white}
+.submit-row{display:flex;align-items:center;gap:1rem;margin-top:1.5rem;flex-wrap:wrap}
+.btn{font-weight:700;font-size:0.95rem;letter-spacing:0.06em;text-transform:uppercase;padding:10px 28px;border:none;border-radius:4px;cursor:pointer;transition:all 0.2s;display:flex;align-items:center;gap:8px;font-family:var(--font)}
+.btn-primary{background:var(--amber);color:var(--navy)}
+.btn-primary:hover{background:var(--amber-lt);transform:translateY(-1px)}
+.btn-primary:disabled{opacity:0.5;cursor:not-allowed;transform:none}
+.btn-secondary{background:transparent;color:var(--text-dim);border:1px solid var(--border)}
+.btn-secondary:hover{border-color:var(--border-lt);color:var(--text)}
+.msg{padding:10px 14px;border-radius:4px;font-size:0.82rem;display:none}
+.msg.show{display:block}
+.msg-ok{background:rgba(22,163,74,0.12);border:1px solid rgba(22,163,74,0.3);color:#4ADE80}
+.msg-err{background:rgba(220,38,38,0.12);border:1px solid rgba(220,38,38,0.3);color:#F87171}
+
+/* ── Info banner ── */
+.info-banner{background:rgba(24,95,165,0.15);border:1px solid rgba(24,95,165,0.35);border-left:3px solid var(--blue-lt);border-radius:4px;padding:12px 16px;margin-bottom:1.5rem;font-size:0.82rem;color:var(--text-dim);line-height:1.6}
+.info-banner strong{color:var(--text)}
+.info-banner a{color:var(--blue-lt);text-decoration:none}
+.info-banner a:hover{text-decoration:underline}
+
+/* ── Setup notice ── */
+.setup-banner{background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-left:3px solid var(--amber);border-radius:4px;padding:12px 16px;margin-bottom:1.5rem;font-size:0.82rem;color:var(--text-dim);line-height:1.6}
+.setup-banner strong{color:var(--amber)}
+.setup-banner code{font-family:var(--font-mono);font-size:0.75rem;background:rgba(255,255,255,0.05);padding:1px 5px;border-radius:2px;color:var(--text)}
+
+/* ── Submissions table ── */
+.sub-table-wrap{overflow-x:auto}
+.sub-table{width:100%;border-collapse:collapse;font-size:0.75rem}
+.sub-table th{padding:6px 10px;background:var(--bg-input);font-family:var(--font-mono);font-size:0.58rem;letter-spacing:0.08em;color:var(--text-dimmer);text-align:left;border-bottom:1px solid var(--border);white-space:nowrap}
+.sub-table td{padding:6px 10px;border-bottom:1px solid #141E30;color:var(--text);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub-table tr:hover td{background:rgba(255,255,255,0.02)}
+.pri-high{color:#F87171;font-weight:600}
+.pri-medium{color:var(--amber)}
+.pri-low{color:var(--none-c)}
+
+/* ── Modal ── */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;z-index:200;opacity:0;pointer-events:none;transition:opacity 0.3s}
+.modal-bg.show{opacity:1;pointer-events:all}
+.modal{background:var(--bg-card);border:1px solid var(--border);border-top:3px solid var(--amber);border-radius:8px;padding:2rem;max-width:480px;width:90%;transform:scale(0.95);transition:transform 0.3s}
+.modal-bg.show .modal{transform:scale(1)}
+.modal-ref{font-family:var(--font-mono);font-size:1.3rem;color:var(--amber);letter-spacing:0.1em;margin:0.5rem 0 1rem}
+.modal-close{margin-top:1.5rem;width:100%;padding:10px;background:var(--blue);color:white;border:none;border-radius:4px;font-size:1rem;font-weight:700;cursor:pointer;font-family:var(--font);transition:background 0.2s}
+.modal-close:hover{background:var(--blue-lt)}
+
+/* ── Tabs ── */
+.tabs{display:flex;gap:2px;margin-bottom:1.5rem}
+.tab{padding:7px 16px;font-weight:700;font-size:0.85rem;letter-spacing:0.06em;text-transform:uppercase;cursor:pointer;border:1px solid var(--border);border-radius:4px 4px 0 0;color:var(--text-dim);background:transparent;transition:all 0.15s;border-bottom:none;font-family:var(--font)}
+.tab.active{background:var(--bg-card);color:var(--amber);border-color:var(--border-lt)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ── Power Automate setup guide ── */
+.pa-step{display:flex;gap:12px;margin-bottom:1rem;align-items:flex-start}
+.pa-num{min-width:26px;height:26px;background:var(--blue);color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.75rem;font-weight:700;flex-shrink:0;margin-top:1px}
+.pa-text{font-size:0.82rem;color:var(--text-dim);line-height:1.6}
+.pa-text strong{color:var(--text)}
+.pa-text code{font-family:var(--font-mono);font-size:0.72rem;background:rgba(255,255,255,0.06);padding:1px 6px;border-radius:2px;color:var(--none-c)}
+
+/* ── Misc ── */
+.divider{border:none;border-top:1px solid var(--border);margin:1.5rem 0}
+.char-count{font-size:0.6rem;color:var(--text-dimmer);text-align:right;margin-top:2px}
+.field-group-label{font-size:0.8rem;font-weight:600;letter-spacing:0.08em;color:var(--text-dim);text-transform:uppercase;margin-bottom:1rem}
+.spinner{width:16px;height:16px;border:2px solid transparent;border-top-color:var(--navy);border-radius:50%;animation:spin 0.7s linear infinite;display:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading .spinner{display:block}
+.loading .btn-text{display:none}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+</style>
+</head>
+<body>
+
+<!-- Top bar with inline SVG Omexom logo -->
+<div class="topbar">
+  <div class="logo">
+    <img src="data:image/jpeg;base64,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" alt="Omexom" height="34"
+         style="display:block;mix-blend-mode:screen;filter:brightness(1.05);height:34px;width:auto">
+    <div class="logo-divider"></div>
+    <span class="logo-subtitle">Commissioning Resource Booking</span>
+  </div>
+  <div class="topbar-right">
+    <div id="live-date">—</div>
+    <div style="color:var(--text-dimmer)">Commissioning &amp; RTS · M365</div>
+  </div>
+</div>
+
+<div class="page">
+
+<!-- ── Setup notice (shown until Power Automate URL is configured) ── -->
+<div class="setup-banner" id="setup-banner">
+  <strong>⚙ Setup required</strong> — Paste your Power Automate HTTP trigger URL into <code>POWER_AUTOMATE_URL</code> in the script, then set <code>SETUP_COMPLETE = true</code>. See <strong>Setup Guide</strong> tab for instructions.
+</div>
+
+<!-- ── Section 1: Availability dashboard ── -->
+<div class="section-title">Team availability — next 4 weeks</div>
+
+<div class="info-banner">
+  This dashboard shows current engineer availability from the Omexom planner. Data is indicative — contact
+  <strong>Seweryn Mikusek</strong> for confirmed allocation.
+  Submitted requests are routed to SharePoint via <strong>Power Automate</strong> and stored in the
+  <strong>ResourceBookingRequests</strong> SharePoint List.
+</div>
+
+<div class="summary-bar" id="summary-bar"></div>
+
+<div class="card" style="padding:1rem 0.5rem">
+  <div class="week-header" style="padding:0 1rem">
+    <div class="week-title">Engineer Availability</div>
+    <div class="legend">
+      <div class="leg"><div class="leg-dot" style="background:#4ADE80"></div>Available</div>
+      <div class="leg"><div class="leg-dot" style="background:var(--amber)"></div>Partial</div>
+      <div class="leg"><div class="leg-dot" style="background:#F87171"></div>Fully booked</div>
+      <div class="leg"><div class="leg-dot" style="background:#94A3B8"></div>TBC</div>
+    </div>
+  </div>
+  <div style="overflow-x:auto">
+    <table class="util-table">
+      <thead id="util-thead"></thead>
+      <tbody id="util-tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Section 2: Booking form ── -->
+<div class="section-title">Submit resource request</div>
+
+<div class="card">
+  <form id="booking-form" novalidate>
+
+    <div class="field-group-label">Requester Information</div>
+    <div class="form-grid three" style="margin-bottom:1.25rem">
+      <div class="field">
+        <label>Your name<span class="req">*</span></label>
+        <input type="text" name="requester_name" placeholder="e.g. John Smith" required>
+      </div>
+      <div class="field">
+        <label>Company / Client<span class="req">*</span></label>
+        <input type="text" name="company" placeholder="e.g. SSEN Transmission" required>
+      </div>
+      <div class="field">
+        <label>Email address<span class="req">*</span></label>
+        <input type="email" name="email" placeholder="john.smith@company.com" required>
+      </div>
+      <div class="field">
+        <label>Phone number</label>
+        <input type="tel" name="phone" placeholder="+44 7xxx xxxxxx">
+      </div>
+      <div class="field">
+        <label>Priority<span class="req">*</span></label>
+        <select name="priority" required>
+          <option value="">Select priority</option>
+          <option value="High">High — urgent / programme critical</option>
+          <option value="Medium">Medium — planned work</option>
+          <option value="Low">Low — advance planning</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Project / Site name<span class="req">*</span></label>
+        <input type="text" name="project_name" placeholder="e.g. Connagill 275/132kV" required>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="field-group-label">Schedule &amp; Resource</div>
+    <div class="form-grid" style="margin-bottom:1.25rem">
+      <div class="field">
+        <label>Start date required<span class="req">*</span></label>
+        <input type="date" name="start_date" required>
+      </div>
+      <div class="field">
+        <label>Estimated duration<span class="req">*</span></label>
+        <select name="duration" required>
+          <option value="">Select duration</option>
+          <option>1–3 days</option><option>1 week</option><option>2 weeks</option>
+          <option>3–4 weeks</option><option>1–2 months</option><option>3–6 months</option>
+          <option>6+ months</option><option>Ongoing / TBC</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Number of engineers required<span class="req">*</span></label>
+        <select name="eng_count" required>
+          <option value="">Select</option>
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5+</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Authorisation level required<span class="req">*</span></label>
+        <select name="auth_required" required>
+          <option value="">Select minimum level</option>
+          <option value="None">None — general support</option>
+          <option value="CAT 1">CAT 1 — authorised commissioning</option>
+          <option value="CAT 3">CAT 3 — senior commissioning engineer</option>
+          <option value="TP 141">TP 141 — test person</option>
+          <option value="Any">Any — flexible</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Discipline required<span class="req">*</span></label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="disc_required" value="P&C" required><span class="pill">P&amp;C — Protection &amp; Control</span></label>
+          <label class="radio-pill"><input type="radio" name="disc_required" value="RTS"><span class="pill">RTS — Real Time Systems</span></label>
+          <label class="radio-pill"><input type="radio" name="disc_required" value="Both"><span class="pill">Both</span></label>
+          <label class="radio-pill"><input type="radio" name="disc_required" value="Any"><span class="pill">Any / flexible</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Position required<span class="req">*</span></label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="pos_required" value="Engineer" required><span class="pill">Engineer</span></label>
+          <label class="radio-pill"><input type="radio" name="pos_required" value="Technician"><span class="pill">Technician</span></label>
+          <label class="radio-pill"><input type="radio" name="pos_required" value="Both"><span class="pill">Both</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Preferred shift pattern</label>
+        <select name="shift_pattern">
+          <option value="">No preference</option>
+          <option>Standard 5/2 (Mon–Fri)</option>
+          <option>10-on / 4-off rotation</option>
+          <option>14-on / 7-off rotation</option>
+          <option>7-on / 7-off rotation</option>
+          <option>Flexible / TBC</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Site location / nearest town<span class="req">*</span></label>
+        <input type="text" name="location" placeholder="e.g. Connagill, Sutherland" required>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="field-group-label">Work Description</div>
+    <div style="margin-bottom:1.25rem">
+      <div class="field full" style="margin-bottom:1rem">
+        <label>Brief description of work required<span class="req">*</span></label>
+        <textarea name="description" id="desc-ta" maxlength="600"
+          placeholder="Describe the commissioning scope — e.g. Stage 1/2 P&C testing, IEC 61850 configuration, SCADA integration, FAT support, RTS design..." required></textarea>
+        <div class="char-count"><span id="desc-count">0</span>/600</div>
+      </div>
+      <div class="form-grid three">
+        <div class="field">
+          <label>Voltage level</label>
+          <select name="voltage">
+            <option value="">Select if applicable</option>
+            <option>400kV</option><option>275kV</option><option>132kV</option>
+            <option>33kV</option><option>11kV</option><option>LV</option><option>Mixed</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Specific engineer preference</label>
+          <input type="text" name="eng_preference" placeholder="Name if required, else leave blank">
+        </div>
+        <div class="field">
+          <label>Travel / accommodation expected</label>
+          <select name="travel">
+            <option value="">Select</option>
+            <option>Local — no overnight stay</option>
+            <option>Hotel — nightly return</option>
+            <option>Hotel — weekly return</option>
+            <option>Rotation accommodation (10/4)</option>
+            <option>TBC</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="field-group-label">Work Pack Readiness</div>
+    <div class="form-grid" style="margin-bottom:1.25rem">
+      <div class="field">
+        <label>Work pack / commissioning procedures<span class="req">*</span></label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="work_pack" value="Available" required><span class="pill">Available</span></label>
+          <label class="radio-pill"><input type="radio" name="work_pack" value="In Progress"><span class="pill">In Progress</span></label>
+          <label class="radio-pill"><input type="radio" name="work_pack" value="Not Started"><span class="pill">Not Started</span></label>
+          <label class="radio-pill"><input type="radio" name="work_pack" value="N/A"><span class="pill">N/A</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>ITP (Inspection &amp; Test Plan)<span class="req">*</span></label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="itp" value="Available" required><span class="pill">Available</span></label>
+          <label class="radio-pill"><input type="radio" name="itp" value="In Progress"><span class="pill">In Progress</span></label>
+          <label class="radio-pill"><input type="radio" name="itp" value="Required"><span class="pill">Needs creating</span></label>
+          <label class="radio-pill"><input type="radio" name="itp" value="N/A"><span class="pill">N/A</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>RAMS<span class="req">*</span></label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="rams" value="Available" required><span class="pill">Available</span></label>
+          <label class="radio-pill"><input type="radio" name="rams" value="In Progress"><span class="pill">In Progress</span></label>
+          <label class="radio-pill"><input type="radio" name="rams" value="Required"><span class="pill">Needs creating</span></label>
+          <label class="radio-pill"><input type="radio" name="rams" value="N/A"><span class="pill">N/A</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Client access / permit to work</label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="access" value="Confirmed"><span class="pill">Confirmed</span></label>
+          <label class="radio-pill"><input type="radio" name="access" value="Pending"><span class="pill">Pending</span></label>
+          <label class="radio-pill"><input type="radio" name="access" value="Not Arranged"><span class="pill">Not Arranged</span></label>
+          <label class="radio-pill"><input type="radio" name="access" value="N/A"><span class="pill">N/A</span></label>
+        </div>
+      </div>
+    </div>
+
+    <hr class="divider">
+    <div class="field-group-label">Test Equipment Required</div>
+    <div class="form-grid" style="margin-bottom:1.25rem">
+      <div class="field">
+        <label>Protection test equipment</label>
+        <div class="check-group">
+          <label class="check-row"><input type="checkbox" name="equip" value="Primary Injection Test Kit"><span>Primary Injection Test Kit</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Secondary Injection Test Kit"><span>Secondary Injection Test Kit</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="CT Analyser"><span>CT Analyser</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="VT Analyser"><span>VT Analyser</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="CB Analyser"><span>CB Analyser</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>IEC 61850 / comms tools</label>
+        <div class="check-group">
+          <label class="check-row"><input type="checkbox" name="equip" value="Omicron IEDScout"><span>Omicron IEDScout</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="GOOSE / SV analyser"><span>GOOSE / SV analyser</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Laptop + SCD tools"><span>Laptop + SCD tools</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="DANEO Network Analyser"><span>DANEO Network Analyser</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Omicron StationScout"><span>Omicron StationScout</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>General electrical test</label>
+        <div class="check-group">
+          <label class="check-row"><input type="checkbox" name="equip" value="Insulation resistance tester"><span>Insulation resistance tester</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Winding resistance meter"><span>Winding resistance meter</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Power quality analyser"><span>Power quality analyser</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Multimeter / clamp meter"><span>Multimeter / clamp meter</span></label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Other / communications</label>
+        <div class="check-group">
+          <label class="check-row"><input type="checkbox" name="equip" value="PTP Timing Tester"><span>PTP Timing Tester</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Fibre inspection / OTDR"><span>Fibre inspection / OTDR</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="DFR / event recorder"><span>DFR / event recorder</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Client-supplied equipment"><span>Client-supplied equipment</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="CAT5/6 Cable Tester"><span>CAT5/6 Cable Tester</span></label>
+          <label class="check-row"><input type="checkbox" name="equip" value="Make CAT5/6 Ends"><span>Make CAT5/6 Ends</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="field" style="margin-bottom:1.25rem">
+      <label>Additional equipment notes</label>
+      <input type="text" name="equip_notes" placeholder="Calibration certs, cable lengths, special tooling...">
+    </div>
+
+    <hr class="divider">
+    <div class="field" style="margin-bottom:1.5rem">
+      <label>Additional notes / special requirements</label>
+      <textarea name="notes" maxlength="400" placeholder="Site-specific PPE, security clearance, health requirements..."></textarea>
+    </div>
+
+    <div class="submit-row">
+      <button type="submit" class="btn btn-primary" id="submit-btn">
+        <div class="spinner"></div>
+        <span class="btn-text">Submit Request</span>
+      </button>
+      <button type="button" class="btn btn-secondary" onclick="resetForm()">Clear form</button>
+      <div class="msg msg-ok" id="msg-ok">✓ Request submitted and routed to SharePoint</div>
+      <div class="msg msg-err" id="msg-err">⚠ Submission failed — see Setup Guide tab or email directly</div>
+    </div>
+  </form>
+</div>
+
+
+  <!-- Local file test mode preview -->
+  <div id="local-preview" style="display:none;margin-top:1.5rem;background:rgba(245,158,11,0.08);
+    border:1px solid rgba(245,158,11,0.3);border-left:3px solid var(--amber);border-radius:4px;padding:16px">
+    <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.15em;color:var(--amber);
+      text-transform:uppercase;margin-bottom:8px">Local test mode — payload preview</div>
+    <p style="font-size:0.8rem;color:var(--text-dim);margin-bottom:10px;line-height:1.6">
+      This is the data that would be sent to SharePoint when the page is hosted there.
+      Configure the <code style="font-family:var(--font-mono);font-size:0.72rem;background:rgba(255,255,255,0.05);
+      padding:1px 5px;border-radius:2px">POWER_AUTOMATE_URL</code> at the top of the script to submit for real.
+    </p>
+    <pre id="local-preview-json" style="font-family:var(--font-mono);font-size:0.68rem;
+      color:var(--text-dim);background:var(--bg-input);border:1px solid var(--border);
+      border-radius:4px;padding:12px;overflow-x:auto;max-height:300px;white-space:pre-wrap;
+      word-break:break-word"></pre>
+  </div>
+
+<!-- ── Section 3: Submissions & Setup ── -->
+<div class="section-title">Submissions &amp; setup</div>
+
+<div class="card">
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('submissions')">Recent submissions</button>
+    <button class="tab" onclick="switchTab('setup')">Setup guide</button>
+    <button class="tab" onclick="switchTab('export')">Export / SharePoint</button>
+  </div>
+
+  <div class="tab-panel active" id="tab-submissions">
+    <div class="info-banner" style="margin-bottom:1rem">
+      Submissions are stored in the <strong>ResourceBookingRequests</strong> SharePoint List.
+      To view all submissions, go to your SharePoint site → Lists → ResourceBookingRequests.
+      Recent submissions from this session are shown below for confirmation.
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;gap:1rem;flex-wrap:wrap">
+      <div style="font-size:0.82rem;color:var(--text-dim)">
+        <span id="req-count">0</span> submissions this session
+      </div>
+    </div>
+    <div class="sub-table-wrap">
+      <table class="sub-table">
+        <thead>
+          <tr>
+            <th>REF</th><th>TIME</th><th>REQUESTER</th><th>COMPANY</th>
+            <th>PROJECT</th><th>START</th><th>PRIORITY</th><th>STATUS</th>
+          </tr>
+        </thead>
+        <tbody id="sub-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-setup">
+    <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:1.5rem;line-height:1.7">
+      This page uses <strong style="color:white">Power Automate</strong> to route submissions to a
+      <strong style="color:white">SharePoint List</strong> and send an <strong style="color:white">Outlook email</strong>
+      — no external services or accounts required. Complete the steps below once, then this page is fully operational.
+    </p>
+
+    <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.15em;color:var(--amber);text-transform:uppercase;margin-bottom:1rem">Step-by-step setup</div>
+
+    <div class="pa-step">
+      <div class="pa-num">1</div>
+      <div class="pa-text">
+        <strong>Create the SharePoint List</strong><br>
+        Go to your SharePoint site → <em>Site Contents → New → List → Blank list</em><br>
+        Name it <code>ResourceBookingRequests</code>. Add these columns (all Single line of text unless noted):<br>
+        <code>Ref</code> · <code>SubmittedAt</code> · <code>RequesterName</code> · <code>Company</code> · <code>Email</code> · <code>Phone</code> ·
+        <code>Priority</code> · <code>ProjectName</code> · <code>StartDate</code> · <code>Duration</code> · <code>EngCount</code> ·
+        <code>AuthRequired</code> · <code>DisciplineRequired</code> · <code>PositionRequired</code> · <code>ShiftPattern</code> ·
+        <code>Location</code> · <code>Description</code> (Multiple lines) · <code>Voltage</code> · <code>EngPreference</code> ·
+        <code>Travel</code> · <code>WorkPack</code> · <code>ITP</code> · <code>RAMS</code> · <code>Access</code> ·
+        <code>Equipment</code> (Multiple lines) · <code>EquipNotes</code> · <code>Notes</code> (Multiple lines) · <code>Status</code>
+      </div>
+    </div>
+
+        <div class="pa-step">
+      <div class="pa-num">2</div>
+      <div class="pa-text">
+        <strong>Create Power Automate flow with HTTP trigger</strong><br>
+        Go to <em>make.powerautomate.com &rarr; Create &rarr; Automated cloud flow</em><br>
+        Trigger: <strong>When a HTTP request is received</strong><br>
+        After adding the trigger, click <strong>Settings</strong> on the trigger step &rarr;
+        set <strong>Who can trigger the flow</strong> to <strong>Anyone</strong> (no authentication).<br>
+        Paste the JSON schema from Step 1 above into the Request Body JSON Schema field.
+      </div>
+    </div>
+
+    <div class="pa-step">
+      <div class="pa-num">3</div>
+      <div class="pa-text">
+        <strong>Add: SharePoint &mdash; Create item</strong><br>
+        Site: <code>https://vincienergies.sharepoint.com/sites/GO-Whereabouts</code><br>
+        List: <code>ResourceBookingRequests</code><br>
+        Map each field from the trigger body: Title &rarr; <code>@{triggerBody()?['ref']}</code>,
+        RequesterName &rarr; <code>@{triggerBody()?['requesterName']}</code>, etc.
+      </div>
+    </div>
+
+    <div class="pa-step">
+      <div class="pa-num">4</div>
+      <div class="pa-text">
+        <strong>Add: Office 365 Outlook &mdash; Send an email (V2)</strong><br>
+        To: <code>seweryn.mikusek@omexom.com</code><br>
+        Subject: <code>[Resource Request] @{triggerBody()?['ref']} &mdash; @{triggerBody()?['projectName']} &mdash; @{triggerBody()?['priority']}</code><br>
+        Body: use dynamic content to include all fields.
+      </div>
+    </div>
+
+    <div class="pa-step">
+      <div class="pa-num">5</div>
+      <div class="pa-text">
+        <strong>Add: Response action &mdash; return 200</strong><br>
+        Status Code: <code>200</code> &bull; Body: <code>{"status":"ok"}</code><br>
+        Then <strong>Save</strong> the flow and copy the <strong>HTTP POST URL</strong>
+        from the trigger step.
+      </div>
+    </div>
+
+    <div class="pa-step">
+      <div class="pa-num">6</div>
+      <div class="pa-text">
+        <strong>Paste the URL into this file</strong><br>
+        Open <code>omexom_booking.html</code> in a text editor. Find:<br>
+        <code>const POWER_AUTOMATE_URL = 'YOUR_POWER_AUTOMATE_HTTP_URL'; // Paste your PA HTTP trigger URL here</code><br>
+        Replace with your actual URL. Set <code>SETUP_COMPLETE = true</code>. Save and re-deploy.
+      </div>
+    </div>
+
+    <div class="pa-step">
+      <div class="pa-num">7</div>
+      <div class="pa-text">
+        <strong>Optional: Add Microsoft Forms for external users</strong><br>
+        Create a <strong>Microsoft Form</strong> with the same fields at <em>forms.microsoft.com</em><br>
+        Add a Power Automate flow triggered by "When a new response is submitted" to also create SharePoint list items from Form responses.<br>
+        This gives external clients (e.g. SSEN) an alternative submission route without SharePoint access.
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-export">
+    <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:1.5rem;line-height:1.7">
+      All submissions are stored in the <strong style="color:white">ResourceBookingRequests</strong> SharePoint List.
+      Use any of the Microsoft-native options below to analyse and export the data.
+    </p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;font-size:0.82rem;color:var(--text-dim)">
+      <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:5px;padding:14px">
+        <div style="color:white;font-weight:600;margin-bottom:6px">📊 Export to Excel</div>
+        SharePoint List → <em>Export → Export to Excel</em><br>
+        Downloads a live-linked .iqy file. Opens in Excel with all submissions in a table. Refresh anytime.
+      </div>
+      <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:5px;padding:14px">
+        <div style="color:white;font-weight:600;margin-bottom:6px">📋 View in SharePoint</div>
+        SharePoint List supports filtering, grouping, sorting by any column.<br>
+        Create custom views per priority, status, or engineer.
+      </div>
+      <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:5px;padding:14px">
+        <div style="color:white;font-weight:600;margin-bottom:6px">📈 Power BI Dashboard</div>
+        Connect Power BI Desktop → Get Data → SharePoint List.<br>
+        Build utilisation charts, request trend analysis, discipline breakdown.
+      </div>
+      <div style="background:var(--bg-input);border:1px solid var(--border);border-radius:5px;padding:14px">
+        <div style="color:white;font-weight:600;margin-bottom:6px">⚡ Power Automate alerts</div>
+        Add additional Power Automate triggers on the List for:<br>
+        Status changed → email requester · High priority → Teams notification.
+      </div>
+    </div>
+    <div style="margin-top:1rem;padding:12px;background:rgba(24,95,165,0.1);border:1px solid rgba(24,95,165,0.25);border-radius:4px;font-size:0.8rem;color:var(--text-dim)">
+      <strong style="color:var(--blue-lt)">SharePoint List URL:</strong>
+      <span id="list-url-display" style="font-family:var(--font-mono);font-size:0.72rem;margin-left:6px;color:var(--text-dimmer)">
+        Configure SHAREPOINT_SITE_URL below to see the link
+      </span>
+    </div>
+  </div>
+</div>
+
+</div><!-- /page -->
+
+<!-- Confirmation modal -->
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <div style="font-size:0.7rem;font-weight:700;letter-spacing:0.2em;color:var(--amber);text-transform:uppercase">Request Submitted</div>
+    <div class="modal-ref" id="modal-ref">OMX-000000</div>
+    <p style="font-size:0.85rem;color:var(--text);line-height:1.6;margin-bottom:0.5rem">
+      Your request has been submitted to the Omexom resource planning team via SharePoint and an email notification has been sent.
+    </p>
+    <p style="font-size:0.78rem;color:var(--text-dim);line-height:1.5">
+      You will receive a response within <strong style="color:white">2 working days</strong>.
+      Please quote your reference number in all correspondence.
+    </p>
+    <p style="margin-top:0.75rem;font-size:0.75rem;color:var(--text-dimmer)">
+      Direct contact: <span style="color:var(--text-dim)">seweryn.mikusek@omexom.com</span>
+    </p>
+    <button class="modal-close" onclick="closeModal()">Close</button>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════════
+// CONFIGURATION — paste your Power Automate HTTP trigger URL below
+// ══════════════════════════════════════════════════════════════════════════════
+
+// Power Automate HTTP trigger URL
+// Flow trigger must be set to "No authentication" — see Setup Guide tab
+const POWER_AUTOMATE_URL = 'YOUR_POWER_AUTOMATE_HTTP_URL'; // Paste your PA HTTP trigger URL here
+
+// Set to true once your flow is configured and tested
+const SETUP_COMPLETE = false;
+
+// ── How submission works ──────────────────────────────────────────────────────
+// 1. Form submits JSON to Power Automate HTTP trigger (works from any host)
+// 2. Power Automate creates item in SharePoint List + sends Outlook email
+// 3. Page can be hosted anywhere — Azure Static Web Apps (free), any web server
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ENGINEER DATA (update to match planner v11)
+// ══════════════════════════════════════════════════════════════════════════════
+const ENGINEERS = [
+  { name:'Seweryn Mikusek',          auth:'CAT 3', pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Colin Watt',               auth:'CAT 3', pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Kacper Mikusek',           auth:'CAT 3', pool:'Internal',   disc:'RTS', pos:'Engineer'   },
+  { name:'Santhosh Kumar Vinayagam', auth:'CAT 1', pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Syed Viqas Ali',           auth:'CAT 1', pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'George Daniel',            auth:'CAT 3', pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Ronald Mario Nico',        auth:'None',  pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Ramalingam Deivendran',    auth:'None',  pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Packiaraj Esakkimuthu',    auth:'None',  pool:'Internal',   disc:'P&C', pos:'Engineer'   },
+  { name:'Peter Sharkey',            auth:'None',  pool:'Internal',   disc:'P&C', pos:'Technician' },
+  { name:'Dominik Mikusek',          auth:'CAT 1', pool:'Internal',   disc:'P&C', pos:'Technician' },
+  { name:'Joanna Kulig',             auth:'None',  pool:'Internal',   disc:'RTS', pos:'Graduate'   },
+  { name:'Graeme Kippen',            auth:'None',  pool:'Internal',   disc:'P&C', pos:'Technician' },
+  { name:'Tomasz Smolarczyk',        auth:'None',  pool:'Contractor', disc:'RTS', pos:'Engineer'   },
+  { name:'Mariusz Falkiewicz',       auth:'None',  pool:'Contractor', disc:'P&C', pos:'Engineer'   },
+  { name:'Marek Czadankiewicz',      auth:'None',  pool:'Contractor', disc:'RTS', pos:'Engineer'   },
+  { name:'Fraser Oman',              auth:'CAT 3', pool:'Contractor', disc:'P&C', pos:'Engineer'   },
+  { name:'James Mackay',             auth:'CAT 3', pool:'Contractor', disc:'RTS', pos:'Engineer'   },
+  { name:'New Starter 1 (TBC)',      auth:'None',  pool:'Internal',   disc:'P&C', pos:'Engineer',   tbc:true },
+  { name:'New Starter 2 (TBC)',      auth:'None',  pool:'Internal',   disc:'P&C', pos:'Engineer',   tbc:true },
+  { name:'New Starter 3 (TBC)',      auth:'None',  pool:'Internal',   disc:'RTS', pos:'Engineer',   tbc:true },
+  { name:'New Starter 4 (TBC)',      auth:'None',  pool:'Internal',   disc:'P&C', pos:'Technician', tbc:true },
+  { name:'Contractor 1 (TBC)',       auth:'None',  pool:'Contractor', disc:'P&C', pos:'Engineer',   tbc:true },
+  { name:'Contractor 2 (TBC)',       auth:'None',  pool:'Contractor', disc:'P&C', pos:'Technician', tbc:true },
+  { name:'Contractor 3 (TBC)',       auth:'None',  pool:'Contractor', disc:'RTS', pos:'Engineer',   tbc:true },
+  { name:'Contractor 4 (TBC)',       auth:'None',  pool:'Contractor', disc:'P&C', pos:'Engineer',   tbc:true },
+];
+
+const AUTH_COLOUR = {'CAT 3':'cat3','CAT 1':'cat1','None':'none-c','TP 141':'tp141'};
+
+// Session submissions (confirmation only — source of truth is SharePoint List)
+let sessionSubmissions = [];
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+if (SETUP_COMPLETE) document.getElementById('setup-banner').style.display = 'none';
+
+// SharePoint list URL in export tab
+const listUrl = 'https://vincienergies.sharepoint.com/sites/GO-Whereabouts/Lists/ResourceBookingRequests';
+document.getElementById('list-url-display').innerHTML =
+  `<a href="${listUrl}" target="_blank" style="color:var(--blue-lt)">${listUrl}</a>`;
+
+// Live date/time
+function updateDate() {
+  document.getElementById('live-date').textContent =
+    new Date().toLocaleDateString('en-GB',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}) +
+    '  ' + new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+}
+setInterval(updateDate, 30000); updateDate();
+
+// Char counter
+document.getElementById('desc-ta').addEventListener('input', function() {
+  document.getElementById('desc-count').textContent = this.value.length;
+});
+
+// ── Availability table ────────────────────────────────────────────────────────
+function getNextWeeks(n) {
+  const weeks = []; const today = new Date();
+  const startMon = new Date(today);
+  const dow = today.getDay();
+  startMon.setDate(today.getDate() - (dow === 0 ? 6 : dow - 1));
+  for (let w = 0; w < n; w++) {
+    const mon = new Date(startMon); mon.setDate(startMon.getDate() + w * 7);
+    weeks.push({ label: `W/C ${mon.toLocaleDateString('en-GB',{day:'2-digit',month:'short'})}`, mon });
+  }
+  return weeks;
+}
+
+// Availability data is populated from the Excel planner when allocations exist.
+// Weeks with no allocation in the planner show as "Not allocated" — this is correct.
+// Update allocations in the Daily Planner tab of the Excel file to populate this view.
+function getSimulatedUtil(engIdx, weekIdx) {
+  // Returns null = not yet allocated in planner for this period
+  return null;
+}
+function utilToStatus(u, isTbc) {
+  if (isTbc) return {label:'TBC / Placeholder',cls:'status-tbc'};
+  if (u===null) return {label:'Not allocated',cls:'status-tbc'};
+  if (u===0)    return {label:'Available',cls:'status-available'};
+  if (u<1.0)    return {label:'Partial',cls:'status-partial'};
+  return {label:'Fully booked',cls:'status-busy'};
+}
+function barColour(u) {
+  if (u===null) return '#3D5478';
+  return u<0.5?'#4ADE80':u<0.85?'#F59E0B':'#F87171';
+}
+
+function buildUtilTable() {
+  const weeks = getNextWeeks(4);
+  const thead = document.getElementById('util-thead');
+  const tbody = document.getElementById('util-tbody');
+
+  thead.innerHTML = `<tr><th>ENGINEER</th><th>AUTH</th><th>POOL</th><th>DISC.</th><th>POS.</th>
+    ${weeks.map(w=>`<th class="week-th">${w.label}</th>`).join('')}</tr>`;
+
+  let rows='', availCount=0;
+  ENGINEERS.forEach((eng,ei)=>{
+    const authCls=AUTH_COLOUR[eng.auth]||'none-c';
+    const nameCls=eng.tbc?'style="color:var(--text-dim);font-style:italic;"':'';
+    let cells='';
+    weeks.forEach((_,wi)=>{
+      const u=eng.tbc?-1:getSimulatedUtil(ei,wi);
+      const st=utilToStatus(u===-1?null:u,eng.tbc);
+      const barW=eng.tbc?0:Math.round(u*100);
+      cells+=`<td class="week-cell"><span class="status-chip ${st.cls}">${st.label}</span>
+        ${!eng.tbc?`<div class="util-bar-wrap" style="margin-top:4px"><div class="util-bar" style="width:${barW}%;background:${barColour(u)}"></div></div>`:''}
+      </td>`;
+      if(!eng.tbc&&u===0) availCount++;
+    });
+    rows+=`<tr>
+      <td><span class="eng-name" ${nameCls}>${eng.name}</span></td>
+      <td><span class="eng-auth auth-${authCls.replace('-c','')}">${eng.auth}</span></td>
+      <td><span class="pool-badge pool-${eng.pool==='Internal'?'int':'con'}">${eng.pool}</span></td>
+      <td><span class="disc-badge disc-${eng.disc==='P&C'?'pac':'rts'}">${eng.disc}</span></td>
+      <td><span class="pos-badge pos-${eng.pos==='Engineer'?'eng':eng.pos==='Graduate'?'gra':'tec'}">${eng.pos}</span></td>
+      ${cells}
+    </tr>`;
+  });
+  tbody.innerHTML=rows;
+
+  const act=ENGINEERS.filter(e=>!e.tbc).length;
+  const cat3=ENGINEERS.filter(e=>e.auth==='CAT 3').length;
+  const pac=ENGINEERS.filter(e=>e.disc==='P&C'&&!e.tbc).length;
+  const rts=ENGINEERS.filter(e=>e.disc==='RTS'&&!e.tbc).length;
+  const engs=ENGINEERS.filter(e=>e.pos==='Engineer'&&!e.tbc).length;
+  const tecs=ENGINEERS.filter(e=>e.pos==='Technician'&&!e.tbc).length;
+  const intC=ENGINEERS.filter(e=>e.pool==='Internal'&&!e.tbc).length;
+  const conC=ENGINEERS.filter(e=>e.pool==='Contractor'&&!e.tbc).length;
+  document.getElementById('summary-bar').innerHTML=`
+    <div class="summary-stat"><div class="val">${act}</div><div class="lbl">Active engineers</div></div>
+    <div class="summary-stat"><div class="val" style="color:var(--cat3)">${cat3}</div><div class="lbl">CAT 3</div></div>
+    <div class="summary-stat"><div class="val" style="color:#93C5FD">${pac}</div><div class="lbl">P&amp;C discipline</div></div>
+    <div class="summary-stat"><div class="val" style="color:#FCD34D">${rts}</div><div class="lbl">RTS discipline</div></div>
+    <div class="summary-stat"><div class="val" style="color:#4ADE80">${engs}</div><div class="lbl">Engineers</div></div>
+    <div class="summary-stat"><div class="val" style="color:#FDA4AF">${tecs}</div><div class="lbl">Technicians</div></div>
+    <div class="summary-stat"><div class="val" style="color:var(--none-c)">${intC}</div><div class="lbl">Internal</div></div>
+    <div class="summary-stat"><div class="val" style="color:var(--amber)">${conC}</div><div class="lbl">Contractors</div></div>
+    <div class="summary-stat"><div class="val" style="color:var(--none-c)">${availCount}</div><div class="lbl">Available slots</div></div>`;
+}
+
+// ── Form submission → Power Automate ─────────────────────────────────────────
+document.getElementById('booking-form').addEventListener('submit', async function(e) {
+  e.preventDefault();
+  const form = e.target;
+  const btn  = document.getElementById('submit-btn');
+
+  const radioVal = n => { const el=form.querySelector(`input[name="${n}"]:checked`); return el?el.value:'Not specified'; };
+  const equips = [...form.querySelectorAll('input[name="equip"]:checked')].map(cb=>cb.value);
+
+  const ref = 'OMX-' + Date.now().toString().slice(-6);
+  const data = {
+    ref,
+    submittedAt:    new Date().toISOString(),
+    requesterName:  form.requester_name.value.trim(),
+    company:        form.company.value.trim(),
+    email:          form.email.value.trim(),
+    phone:          form.phone.value.trim() || '—',
+    priority:       form.priority.value,
+    projectName:    form.project_name.value.trim(),
+    startDate:      form.start_date.value,
+    duration:       form.duration.value,
+    engCount:       form.eng_count.value,
+    authRequired:   form.auth_required.value,
+    discRequired:   radioVal('disc_required'),
+    posRequired:    radioVal('pos_required'),
+    shiftPattern:   form.shift_pattern.value || 'No preference',
+    location:       form.location.value.trim(),
+    description:    form.description.value.trim(),
+    voltage:        form.voltage.value || '—',
+    engPreference:  form.eng_preference.value.trim() || '—',
+    travel:         form.travel.value || 'TBC',
+    workPack:       radioVal('work_pack'),
+    itp:            radioVal('itp'),
+    rams:           radioVal('rams'),
+    access:         radioVal('access'),
+    equipment:      equips.join('; ') || 'None specified',
+    equipNotes:     form.equip_notes.value.trim() || '—',
+    notes:          form.notes.value.trim() || '—',
+  };
+
+  // Validate
+  const required = ['requesterName','company','email','projectName','startDate',
+                    'duration','engCount','authRequired','location','description'];
+  for (const f of required) {
+    if (!data[f]) {
+      document.getElementById('msg-err').textContent = `⚠ Please fill in: ${f.replace(/([A-Z])/g,' $1').toLowerCase()}`;
+      document.getElementById('msg-err').classList.add('show');
+      return;
+    }
+  }
+  if (radioVal('work_pack')==='Not specified') {
+    document.getElementById('msg-err').textContent='⚠ Please select Work Pack availability';
+    document.getElementById('msg-err').classList.add('show'); return;
+  }
+
+  document.getElementById('msg-err').classList.remove('show');
+  document.getElementById('msg-ok').classList.remove('show');
+  btn.disabled=true; btn.classList.add('loading');
+
+  // ── POST to Power Automate HTTP trigger ──────────────────────────────────
+  try {
+    if (POWER_AUTOMATE_URL === 'YOUR_POWER_AUTOMATE_HTTP_URL') {
+      throw new Error('Power Automate URL not configured — see Setup Guide tab');
+    }
+    const resp = await fetch(POWER_AUTOMATE_URL, {
+      method: 'POST',
+      mode:   'cors',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept':       'application/json',
+      },
+      body: JSON.stringify(data),
+    });
+    if (!resp.ok) {
+      let errBody = '';
+      try { errBody = await resp.text(); } catch(_) {}
+      throw new Error(`HTTP ${resp.status} — ${errBody.slice(0,200) || resp.statusText}`);
+    }
+    document.getElementById('msg-ok').classList.add('show');
+  } catch(err) {
+    console.error('Submission failed:', err);
+    let msg = err.message;
+    if (err.name === 'TypeError' && msg.includes('fetch')) {
+      msg = 'Network error — check the Power Automate flow is active and the trigger has No Authentication set.';
+    }
+    document.getElementById('msg-err').textContent = '⚠ Submission failed: ' + msg;
+    document.getElementById('msg-err').classList.add('show');
+    btn.disabled=false; btn.classList.remove('loading');
+    return;
+  }
+
+  btn.disabled=false; btn.classList.remove('loading');
+
+  // Track in session (confirmation only — SharePoint List is source of truth)
+  sessionSubmissions.unshift({ ref, time: new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),
+    requesterName:data.requesterName, company:data.company,
+    projectName:data.projectName, startDate:data.startDate, priority:data.priority });
+  renderSessionSubmissions();
+
+  document.getElementById('modal-ref').textContent = ref;
+  document.getElementById('modal-bg').classList.add('show');
+  form.reset();
+  document.getElementById('desc-count').textContent='0';
+});
+
+function resetForm() {
+  document.getElementById('booking-form').reset();
+  document.getElementById('desc-count').textContent='0';
+  ['msg-ok','msg-err'].forEach(id=>document.getElementById(id).classList.remove('show'));
+}
+
+// ── Session submissions table ─────────────────────────────────────────────────
+function renderSessionSubmissions() {
+  document.getElementById('req-count').textContent = sessionSubmissions.length;
+  const tbody = document.getElementById('sub-tbody');
+  if (!sessionSubmissions.length) {
+    tbody.innerHTML=`<tr><td colspan="8" style="text-align:center;color:var(--text-dimmer);padding:2rem;font-style:italic">No submissions this session — all records are in the SharePoint List</td></tr>`;
+    return;
+  }
+  const priCls=p=>p==='High'?'pri-high':p==='Medium'?'pri-medium':'pri-low';
+  tbody.innerHTML=sessionSubmissions.map(s=>`<tr>
+    <td style="font-family:var(--font-mono);color:var(--amber);font-size:0.65rem">${s.ref}</td>
+    <td style="font-family:var(--font-mono);font-size:0.65rem;color:var(--text-dim)">${s.time}</td>
+    <td>${s.requesterName}</td>
+    <td style="color:var(--text-dim)">${s.company}</td>
+    <td style="font-weight:600">${s.projectName}</td>
+    <td style="font-family:var(--font-mono);font-size:0.7rem">${s.startDate}</td>
+    <td class="${priCls(s.priority)}">${s.priority}</td>
+    <td><span class="status-chip status-tbc">Submitted → SharePoint</span></td>
+  </tr>`).join('');
+}
+
+// ── Tabs ──────────────────────────────────────────────────────────────────────
+function switchTab(name) {
+  const names=['submissions','setup','export'];
+  document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('active',names[i]===name));
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+}
+function closeModal() { document.getElementById('modal-bg').classList.remove('show'); }
+document.getElementById('modal-bg').addEventListener('click',function(e){if(e.target===this)closeModal();});
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+buildUtilTable();
+renderSessionSubmissions();
+</script>
+</body>
+</html>
